@@ -1,1 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SMART FASHION Admin</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+body{font-family:Arial;background:#f3f4f6;margin:0;padding:20px}
+.container{max-width:650px;margin:auto;background:white;padding:22px;border-radius:12px}
+h1{color:#171717;text-align:center}
+input,textarea,button{width:100%;padding:12px;margin:8px 0;box-sizing:border-box}
+button{background:#111;color:white;border:0;border-radius:6px;font-weight:bold}
+.product{border:1px solid #ddd;padding:12px;margin:12px 0;border-radius:8px}
+.product img{width:90px;height:90px;object-fit:cover}
+.hidden{display:none}
+#message{font-weight:bold}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>SMART FASHION</h1>
+<h2>Admin Login</h2>
 
+<div id="loginBox">
+<input id="email" type="email" placeholder="Admin Email">
+<input id="password" type="password" placeholder="Password">
+<button onclick="login()">Login</button>
+</div>
+
+<p id="message"></p>
+
+<div id="dashboard" class="hidden">
+<h2>Admin Dashboard</h2>
+<button onclick="logout()">Logout</button>
+
+<h3>Add New Product</h3>
+<input id="name" placeholder="Product Name">
+<textarea id="description" placeholder="Product Description"></textarea>
+<input id="price" type="number" placeholder="Price">
+<input id="category" placeholder="Category (Clothes, Shoes, Bags)">
+<input id="stock" type="number" placeholder="Stock Quantity">
+<label>Product Photo</label>
+<input id="photo" type="file" accept="image/*">
+<button onclick="addProduct()">Add Product</button>
+
+<h3>All Products</h3>
+<div id="products"></div>
+</div>
+</div>
+
+<script>
+const SUPABASE_URL = "sb_publishable_NcM_cQaWqNtaYbF-QgFVOg_DywahJ4D";
+const SUPABASE_KEY = "sb_publishable_NcM_cQaWqNtaYbF-QgFVOg_DywahJ4D";
+
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+function message(t){
+ document.getElementById("message").textContent=t;
+}
+
+async function login(){
+ message("Checking login...");
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+
+ const {data,error}=await db.auth.signInWithPassword({email,password});
+
+ if(error){message(error.message);return;}
+
+ const {data:admin,error:checkError}=await db
+ .from("admins")
+ .select("User_id")
+ .eq("User_id",data.user.id)
+ .maybeSingle();
+
+ if(checkError || !admin){
+   await db.auth.signOut();
+   message("Admin access not allowed.");
+   return;
+ }
+
+ document.getElementById("loginBox").classList.add("hidden");
+ document.getElementById("dashboard").classList.remove("hidden");
+ message("Admin login successful!");
+ loadProducts();
+}
+
+async function logout(){
+ await db.auth.signOut();
+ location.reload();
+}
+
+async function addProduct(){
+ const name=document.getElementById("name").value.trim();
+ const description=document.getElementById("description").value;
+ const price=Number(document.getElementById("price").value);
+ const category=document.getElementById("category").value.trim();
+ const stock=Number(document.getElementById("stock").value);
+ const file=document.getElementById("photo").files[0];
+
+ if(!name || !price || !category){
+   message("Name, price and category are required.");
+   return;
+ }
+
+ message("Adding product...");
+ let image_url=null;
+
+ if(file){
+   const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+   const path=Date.now()+"_"+safeName;
+
+   const {error:uploadError}=await db.storage
+    .from("product-images")
+    .upload(path,file);
+
+   if(uploadError){message("Photo upload failed: "+uploadError.message);return;}
+
+   const {data:urlData}=db.storage
+    .from("product-images").getPublicUrl(path);
+
+   image_url=urlData.publicUrl;
+ }
+
+ const {error}=await db.from("products").insert([{
+   name,description,price,category,stock,image_url
+ }]);
+
+ if(error){message("Product error: "+error.message);return;}
+
+ message("Product added successfully!");
+ document.getElementById("name").value="";
+ document.getElementById("description").value="";
+ document.getElementById("price").value="";
+ document.getElementById("category").value="";
+ document.getElementById("stock").value="";
+ document.getElementById("photo").value="";
+ loadProducts();
+}
+
+async function loadProducts(){
+ const {data,error}=await db.from("products")
+  .select("*").order("created_at",{ascending:false});
+
+ if(error){message(error.message);return;}
+
+ const area=document.getElementById("products");
+ area.innerHTML="";
+
+ data.forEach(p=>{
+   const item=document.createElement("div");
+   item.className="product";
+
+   const title=document.createElement("h3");
+   title.textContent=p.name;
+
+   const details=document.createElement("p");
+   details.textContent="₹"+p.price+" | "+p.category+" | Stock: "+p.stock;
+
+   item.appendChild(title);
+
+   if(p.image_url){
+     const img=document.createElement("img");
+     img.src=p.image_url;
+     item.appendChild(img);
+   }
+
+   item.appendChild(details);
+
+   const del=document.createElement("button");
+   del.textContent="Delete Product";
+   del.onclick=()=>deleteProduct(p.id);
+
+   item.appendChild(del);
+   area.appendChild(item);
+ });
+}
+
+async function deleteProduct(id){
+ if(!confirm("Delete this product?"))return;
+
+ const {error}=await db.from("products").delete().eq("id",id);
+ if(error){message(error.message);return;}
+
+ message("Product deleted.");
+ loadProducts();
+}
+</script>
+</body>
+</html>
